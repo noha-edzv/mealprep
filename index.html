@@ -720,6 +720,17 @@ function renderHome(){
     <div class="progress-strip" style="margin-top:10px"><div class="progress-fill" style="width:100%"></div></div>
   `);
 
+  // Admin : contrôle des mises à jour
+  if(isUpdateAdmin()){
+    html+=winCard('⚙️ Admin — mises à jour','var(--dark)',`
+      <p style="font-size:12px;margin:0 0 10px;color:var(--dark-soft)">Envoie une notification de mise à jour à tous les appareils connectés.</p>
+      <div class="row" style="gap:8px">
+        <button class="btn btn-cream" style="flex:1;font-size:12px" onclick="triggerUpdate(false)">📣 Proposer la mise à jour</button>
+        <button class="btn btn-pink" style="flex:1;font-size:12px" onclick="triggerUpdate(true)">⚡ Forcer la mise à jour</button>
+      </div>
+    `);
+  }
+
   html+='</div>';
   return html;
 }
@@ -1503,9 +1514,55 @@ function saveRecipe(){
 }
 
 // ═══════════════════════════════════════════════════════
+// MISE À JOUR DISTANTE
+// ═══════════════════════════════════════════════════════
+const UPDATE_ADMINS = ['noha','nohaedzave','admin'];
+function isUpdateAdmin(){ return UPDATE_ADMINS.includes((CURRENT_USER||'').toLowerCase()); }
+
+function showUpdateBanner(msg){
+  if(document.getElementById('update-banner')) return;
+  const b=document.createElement('div');
+  b.id='update-banner';
+  b.style.cssText='position:fixed;bottom:76px;left:50%;transform:translateX(-50%);background:var(--green);color:white;padding:12px 14px;border-radius:14px;z-index:9999;display:flex;gap:8px;align-items:center;box-shadow:0 4px 16px rgba(0,0,0,.25);max-width:340px;width:calc(100% - 32px)';
+  b.innerHTML=`<span style="flex:1;font-size:13px;line-height:1.4">${msg}</span><button onclick="localStorage.setItem('mp-update-seen',Date.now());window.location.reload(true)" style="background:white;color:var(--green);border:none;padding:7px 12px;border-radius:9px;font-weight:700;cursor:pointer;white-space:nowrap;font-size:12px">↺ Recharger</button><button onclick="document.getElementById('update-banner').remove()" style="background:transparent;border:none;color:white;font-size:20px;cursor:pointer;padding:0 2px;line-height:1">×</button>`;
+  document.body.appendChild(b);
+}
+
+let _updateRef=null;
+function initUpdateListener(){
+  if(_updateRef) _updateRef.off();
+  _updateRef=DB.ref('mp-update');
+  _updateRef.on('value',snap=>{
+    const d=snap.val();
+    if(!d||!d.ts) return;
+    const seen=parseInt(localStorage.getItem('mp-update-seen')||'0');
+    if(d.ts<=seen) return;
+    if(d.force){
+      localStorage.setItem('mp-update-seen',d.ts);
+      window.location.reload(true);
+    } else {
+      showUpdateBanner(d.message||'Une nouvelle version est disponible !');
+    }
+  });
+}
+
+function triggerUpdate(force){
+  if(!isUpdateAdmin()){ alert('Action réservée aux admins.'); return; }
+  const msg=force?'':prompt('Message à afficher :','Une nouvelle version est disponible ! Recharge pour profiter des dernières améliorations 🚀');
+  if(!force && msg===null) return;
+  DB.ref('mp-update').set({
+    ts: Date.now(),
+    force: !!force,
+    message: msg||'Une nouvelle version est disponible !'
+  }).then(()=>alert(force?'⚡ Mise à jour forcée envoyée à tous les appareils !':'📣 Notification envoyée !'))
+   .catch(e=>alert('Erreur : '+e.message));
+}
+
+// ═══════════════════════════════════════════════════════
 // INIT
 // ═══════════════════════════════════════════════════════
 async function initApp(){
+  initUpdateListener();
   if(CURRENT_USER){render();await loadUserData(CURRENT_USER);}
   else{render();}
 }
